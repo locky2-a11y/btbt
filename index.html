@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<title>블루투스 중계기</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="HC-08(BLE)에서 받은 시리얼 값을 HC-06(클래식 블루투스)으로 실시간 전달하는 웹 중계기.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--ink:light-dark(#0b0b0b,#f3f5f7);--soft:light-dark(#f1f2f4,#1b2028);--line:light-dark(#c9cdd3,#3a424e);--mute:light-dark(#555b64,#a9b2be);--blue:light-dark(#0a5cff,#5c93ff);--red:light-dark(#d8201a,#ff6a63);--green:light-dark(#007f47,#35c883)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",system-ui,sans-serif;overflow-x:clip;word-break:keep-all}
+main{max-width:1000px;margin:auto;padding:28px max(5vw,16px) 56px}
+h1{font-size:clamp(32px,6vw,46px);line-height:1.05;margin:0 0 6px;letter-spacing:-.02em}
+h2{font-size:20px;margin:36px 0 10px}p{margin:0}
+button,input,select{font:inherit;color:inherit;min-height:46px;border-radius:10px}
+button{border:2px solid var(--ink);background:none;padding:0 16px;font-weight:700;cursor:pointer}
+button.main{background:var(--ink);color:var(--bg)}button:disabled{opacity:.4;cursor:default}
+input[type=text]{border:2px solid var(--line);background:var(--bg);padding:0 12px;flex:1 1 180px}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.mute{color:var(--mute);font-size:14px}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body><main>
+<h1>블루투스 중계기</h1>
+<p class="mute">HC-08에서 받은 값을 HC-06으로 바로 넘깁니다.</p>
+
+<style>
+#warn{margin-top:16px;padding:14px 16px;border:2px solid var(--red);border-radius:12px}#warn p+p{margin-top:6px}
+.map{display:grid;grid-template-columns:1fr 1fr;margin:30px 0 0;position:relative}
+.map section{position:relative;padding-top:58px}
+.map #b{text-align:right}.map #b .row{justify-content:flex-end}
+.map section::before{content:"";position:absolute;top:18px;left:0;right:0;height:12px;background:var(--line)}
+.map #a::before{left:22px}.map #b::before{right:22px}
+.map #a.on::before{background:var(--blue)}.map #b.on::before{background:var(--red)}
+.map i{position:absolute;top:2px;left:0;width:44px;height:44px;border-radius:50%;border:9px solid var(--line);background:var(--bg);z-index:1}
+.map #b i{left:auto;right:0}
+.map #a.on i{border-color:var(--blue)}.map #b.on i{border-color:var(--red)}
+.map b{font-size:26px;line-height:1.1;display:block}.state{margin:4px 0 12px;font-weight:600;overflow-wrap:anywhere}
+#hub{position:absolute;z-index:2;left:50%;top:4px;transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:20px;padding:6px 14px;font-weight:700;font-size:15px}
+.link{border:0;padding:0;text-decoration:underline;font-weight:500;font-size:14px;color:var(--mute)}
+</style>
+<div id="warn" role="alert" hidden></div>
+<div class="map">
+<span id="hub">중계 대기</span>
+<section id="a"><i></i><b>HC-08</b><span class="mute">보내는 쪽 · BLE</span><p class="state" id="aState" role="status">연결 안 됨</p>
+<div class="row"><button class="main" id="aBtn">HC-08 연결</button><button class="link" id="aAll">목록에 없으면 전체 검색</button></div></section>
+<section id="b"><i></i><b>HC-06</b><span class="mute">받는 쪽 · 클래식</span><p class="state" id="bState" role="status">연결 안 됨</p>
+<div class="row"><button class="main" id="bBtn">HC-06 연결</button></div></section>
+</div>
+
+<style>
+#now{background:var(--soft);border-radius:16px;padding:18px;margin-top:30px}
+#val{font-size:clamp(24px,5vw,38px);font-weight:800;line-height:1.2;overflow-wrap:anywhere;min-height:1.2em;font-variant-numeric:tabular-nums}
+.bar{display:grid;grid-template-columns:2em 1fr 4.5em;gap:10px;align-items:center;margin-top:8px;font-variant-numeric:tabular-nums}
+.bar div{height:14px;background:var(--line);border-radius:7px;overflow:hidden}.bar u{display:block;height:100%;background:var(--blue)}.bar span:last-child{text-align:right;font-weight:700}
+#stat{margin-top:12px}
+fieldset{border:0;padding:0;margin:0;display:grid;gap:4px}label{display:flex;gap:10px;align-items:flex-start;padding:9px 0;cursor:pointer}
+label input{min-height:0;width:20px;height:20px;margin:3px 0 0;flex:none;accent-color:var(--blue)}label small{display:block;color:var(--mute);font-size:14px}
+</style>
+<div id="now"><p class="mute">마지막으로 받은 값</p><div id="val">—</div><div id="bars"></div><p class="mute" id="stat">받음 0바이트 · 전달 0바이트</p></div>
+
+<h2>전달 방식</h2>
+<fieldset id="modes">
+<label><input type="radio" name="mode" id="mRaw" value="raw" checked><span>받은 그대로 전달<small>모든 바이트를 바꾸지 않고 넘깁니다. 숫자·문자·이진 데이터 모두 됩니다.</small></span></label>
+<label><input type="radio" name="mode" id="mLine" value="line"><span>한 줄씩 전달<small>줄바꿈까지 모아 완성된 줄만 넘깁니다. 밀리면 최신 줄만 보내 지연을 막습니다.</small></span></label>
+<label><input type="checkbox" id="auto" checked><span>자동 전달<small>끄면 HC-08 값을 화면에서만 확인합니다.</small></span></label>
+</fieldset>
+
+<h2>HC-06 시험 전송</h2>
+<form class="row" id="test"><input type="text" id="msg" aria-label="HC-06으로 보낼 값" value="100,200,300,400,500" autocomplete="off"><button id="send" disabled>보내기</button></form>
+<p class="mute" style="margin-top:6px">끝에 줄바꿈(\n)을 붙여 보냅니다.</p>
+
+<style>
+#log{height:260px;overflow:auto;background:var(--soft);border-radius:12px;padding:10px 14px;font:14px/1.6 ui-monospace,Consolas,monospace;margin-top:8px}
+#log div{overflow-wrap:anywhere}#log .rx{color:var(--blue)}#log .tx{color:var(--red)}#log .re{color:var(--green)}
+details{border-top:2px solid var(--line);padding:12px 0}details:first-of-type{margin-top:36px}summary{font-weight:700;cursor:pointer;min-height:32px}
+li{margin:6px 0}pre{background:var(--soft);border-radius:12px;padding:14px;overflow-x:auto;font:14px/1.5 ui-monospace,Consolas,monospace}
+</style>
+<div class="row" style="justify-content:space-between;margin-top:36px"><h2 style="margin:0">기록</h2><div class="row"><button id="pause">일시정지</button><button id="clear">지우기</button></div></div>
+<div id="log" tabindex="0" aria-label="송수신 기록"></div>
+
+<details><summary>연결 방법과 안 될 때</summary><ul>
+<li>안드로이드 또는 PC의 최신 Chrome에서 여세요. 아이폰·아이패드와 Firefox, Safari는 지원하지 않습니다.</li>
+<li>HC-06만 기기의 블루투스 설정에서 먼저 페어링하세요. 비밀번호는 보통 1234입니다.</li>
+<li>HC-08은 페어링하지 말고 이 화면에서 바로 연결하세요.</li>
+<li>HC-08이 검색되지 않으면 다른 기기에 이미 연결됐거나 마스터 모드일 수 있습니다. 마스터 모드이면 AT 명령 <code>AT+ROLE=S</code>로 슬레이브로 바꿔야 합니다.</li>
+<li>중계 중에는 이 화면을 켜 두세요. 다른 앱으로 넘어가면 멈출 수 있습니다.</li>
+<li>글자가 깨지면 아두이노와 모듈의 통신 속도가 같은지 확인하세요. 기본값은 둘 다 9600입니다.</li></ul></details>
+<details><summary>HC-06 쪽 UNO 수신 확인 코드</summary>
+<p class="mute">HC-06 TXD → 10번, RXD ← 11번(5V를 3.3V로 분압), GND 공통</p>
+<pre id="code">#include &lt;SoftwareSerial.h&gt;
+SoftwareSerial bt(10, 11); // RX, TX
+
+void setup() {
+  Serial.begin(9600);
+  bt.begin(9600);
+}
+
+void loop() {
+  // 받은 바이트를 시리얼 모니터에 그대로 출력
+  while (bt.available()) Serial.write(bt.read());
+}</pre><button id="copy">코드 복사</button></details>
+</main>
+<script>
+{
+const $=i=>document.getElementById(i),enc=new TextEncoder(),dec=new TextDecoder();
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let rx=0,tx=0,skip=0,paused=false,dirty=false,last=null,peak=1;
+const rows=[];
+const get=k=>{try{return localStorage.getItem('relay-'+k)}catch{return null}},put=(k,v)=>{try{localStorage.setItem('relay-'+k,v)}catch{}};
+
+/* ── 화면 ── */
+function draw(){
+  dirty=false;
+  $('stat').textContent=`받음 ${rx.toLocaleString()}바이트 · 전달 ${tx.toLocaleString()}바이트`+(skip?` · 건너뜀 ${skip.toLocaleString()}건`:'');
+  if(last!==null){
+    $('val').textContent=last;
+    const n=last.trim().split(/[,\s;]+/),ok=n.length>1&&n.length<=16&&n.every(x=>/^-?\d+(\.\d+)?$/.test(x));
+    if(ok)peak=Math.max(peak,...n.map(Math.abs));
+    $('bars').innerHTML=ok?n.map((x,i)=>`<div class="bar"><span>${i+1}</span><div><u style="width:${Math.abs(x)/peak*100}%"></u></div><span>${x}</span></div>`).join(''):'';
+  }
+  if(!paused){
+    const L=$('log'),end=L.scrollHeight-L.scrollTop-L.clientHeight<40;
+    L.replaceChildren(...rows.map(([c,t])=>{const d=document.createElement('div');d.className=c;d.textContent=t;return d}));
+    if(end)L.scrollTop=L.scrollHeight;
+  }
+}
+function paint(){if(!dirty){dirty=true;setTimeout(draw,80)}}
+function log(c,t){rows.push([c,new Date().toLocaleTimeString('ko-KR',{hour12:false})+'  '+t]);if(rows.length>200)rows.shift();paint()}
+function state(id,on,text,btn){
+  $(id).classList.toggle('on',on);$(id+'State').textContent=text;if(btn)$(id+'Btn').textContent=btn;
+  $('send').disabled=!B.writer;$('aAll').hidden=A.want;
+  $('hub').textContent=A.on&&B.writer?($('auto').checked?'중계 중':'전달 꺼짐'):'중계 대기';
+}
+const binary=u=>u.some(b=>b<32&&b!==9&&b!==10&&b!==13||b===127);
+const hex=u=>[...u].map(b=>b.toString(16).padStart(2,'0').toUpperCase()).join(' ');
+const show=u=>binary(u)?hex(u):dec.decode(u).trim();
+const why=e=>e?.message||String(e);
+
+/* ── 수신 값 처리 ── */
+let buf=[],idle=0,hinted=false;
+const mode=()=>$('mLine').checked?'line':'raw';
+function see(u){const t=show(u);if(t){last=t;log('rx','HC-08 → '+t)}}
+function receive(u){
+  rx+=u.length;paint();
+  const m=mode(),go=$('auto').checked;
+  if(m==='raw'){
+    if(go)push(u);
+    if(binary(u)){if(buf.length){see(Uint8Array.from(buf));buf=[]}see(u);return}
+  }
+  for(const b of u){
+    buf.push(b);
+    if(b===10){const l=Uint8Array.from(buf);buf=[];see(l);if(m==='line'&&go)push(l)}
+  }
+  clearTimeout(idle);
+  if(buf.length)idle=setTimeout(()=>{
+    if(mode()==='raw'){see(Uint8Array.from(buf));buf=[]}
+    else{
+      last=show(Uint8Array.from(buf));paint();
+      if(!hinted){hinted=true;log('','줄바꿈이 오지 않아 전달을 기다립니다. println을 쓰거나 "받은 그대로 전달"로 바꾸세요.')}
+      if(buf.length>1024)buf=[];
+    }
+  },300);
+}
+
+/* ── HC-06으로 보내기 ── */
+let queue=[],pumping=false;
+function push(u){
+  if(!B.writer)return;               // 끊긴 동안의 옛 값은 쌓아 두지 않음
+  if(mode()==='line'&&queue.length){skip+=queue.length;queue=[]}
+  queue.push(u);
+  if(queue.reduce((n,x)=>n+x.length,0)>4096){skip+=queue.length;queue=[];log('','HC-06 전송이 밀려 대기 중이던 값을 비웠습니다. 보내는 간격을 늘려 주세요.')}
+  pump();
+}
+async function pump(){
+  if(pumping)return;pumping=true;
+  try{
+    while(queue.length&&B.writer){
+      const u=queue.shift();
+      await B.writer.write(u);
+      tx+=u.length;const t=show(u);if(t)log('tx','→ HC-06  '+t);else paint();
+    }
+  }catch(e){log('','HC-06 전송 실패: '+why(e));B.reader?.cancel().catch(()=>{})}
+  finally{pumping=false}
+}
+
+/* ── HC-08 : Web Bluetooth ── */
+const S=0xffe0,C='0000ffe1-0000-1000-8000-00805f9b34fb';
+const A={dev:null,on:false,want:false,ch:null};
+const onValue=e=>{const v=e.target.value;receive(new Uint8Array(v.buffer.slice(v.byteOffset,v.byteOffset+v.byteLength)))};
+async function openA(){
+  const g=await A.dev.gatt.connect(),s=await g.getPrimaryService(S),all=await s.getCharacteristics();
+  const can=c=>c.properties.notify||c.properties.indicate;
+  const ch=all.find(c=>c.uuid===C&&can(c))||all.find(can);
+  if(!ch)throw Error('값을 보내는 특성(FFE1)을 찾지 못했습니다');
+  if(A.ch)A.ch.removeEventListener('characteristicvaluechanged',onValue);
+  A.ch=ch;ch.addEventListener('characteristicvaluechanged',onValue);
+  await ch.startNotifications();
+  if(!A.want){A.dev.gatt.disconnect();return}
+  buf=[];A.on=true;state('a',true,(A.dev.name||'이름 없는 기기')+' 연결됨','연결 해제');log('','HC-08 연결됨');awake();
+}
+async function lostA(){
+  if(!A.on)return;A.on=false;
+  if(!A.want)return;
+  log('','HC-08 연결이 끊겼습니다');
+  for(let i=1;i<=5&&A.want;i++){
+    state('a',false,`다시 연결 중 (${i}/5)`,'중지');await sleep(1500);
+    if(!A.want)return;
+    try{await openA();return}catch{A.dev.gatt.disconnect()}
+  }
+  if(A.want)stopA('다시 연결하지 못했습니다');
+}
+function stopA(t='연결 안 됨'){A.want=A.on=false;A.dev?.gatt.disconnect();state('a',false,t,'HC-08 연결')}
+async function startA(every){
+  try{
+    const d=await navigator.bluetooth.requestDevice(every?{acceptAllDevices:true,optionalServices:[S]}:{filters:[{services:[S]},{namePrefix:'HC'},{namePrefix:'Hiwonder'}],optionalServices:[S]});
+    A.dev?.removeEventListener('gattserverdisconnected',lostA);
+    A.dev=d;A.want=true;d.addEventListener('gattserverdisconnected',lostA);
+    state('a',false,'연결 중','중지');await openA();
+  }catch(e){
+    if(e.name==='NotFoundError'&&!A.want)return;   // 선택 창을 닫음
+    if(A.dev&&!A.want)return;
+    log('','HC-08 연결 실패: '+why(e));stopA('연결 실패');
+  }
+}
+
+/* ── HC-06 : Web Serial(SPP) ── */
+const B={port:null,writer:null,reader:null,want:false,busy:false};
+async function openB(){
+  await B.port.open({baudRate:9600});
+  B.writer=B.port.writable.getWriter();B.reader=B.port.readable.getReader();
+  state('b',true,'연결됨','연결 해제');log('','HC-06 연결됨');awake();
+}
+async function closeB(){
+  queue=[];
+  try{B.reader?.releaseLock()}catch{}
+  try{await Promise.race([B.writer?.abort(),sleep(1000)])}catch{}
+  try{B.writer?.releaseLock()}catch{}
+  B.reader=B.writer=null;
+  try{await B.port.close()}catch{}
+}
+async function listenB(){             // HC-06 응답 표시 + 끊김 감지
+  try{for(;;){const {value,done}=await B.reader.read();if(done)break;const t=show(value);if(t)log('re','HC-06 응답  '+t)}}catch{}
+  await closeB();
+}
+async function startB(){
+  let p;try{p=await navigator.serial.requestPort()}catch(e){if(e.name!=='NotFoundError'){log('','HC-06 선택 실패: '+why(e));state('b',false,'연결 실패')}return}
+  B.port=p;B.want=B.busy=true;let fails=0,ever=false;
+  while(B.want){
+    state('b',false,ever?`다시 연결 중 (${fails+1}/5)`:'연결 중','중지');
+    try{
+      await openB();ever=true;fails=0;
+      if(!B.want)B.reader.cancel().catch(()=>{});
+      await listenB();
+      if(B.want){log('','HC-06 연결이 끊겼습니다');state('b',false,'다시 연결 중','중지');await sleep(1500)}
+    }catch(e){
+      await closeB();
+      if(!ever||++fails>=5){if(B.want){log('','HC-06 연결 실패: '+why(e));B.want=false;state('b',false,'연결 실패','HC-06 연결')}break}
+      await sleep(1500);
+    }
+  }
+  B.busy=false;$('bBtn').disabled=false;
+  if($('bState').textContent!=='연결 실패')state('b',false,'연결 안 됨','HC-06 연결');
+}
+function stopB(){B.want=false;$('bBtn').disabled=true;$('bState').textContent='해제 중';B.reader?.cancel().catch(()=>{})}
+
+/* ── 화면 켜짐 유지 ── */
+let lock=null;
+async function awake(){try{if(!lock||lock.released)lock=await navigator.wakeLock.request('screen')}catch{}}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(A.on||B.writer))awake()});
+
+/* ── 버튼 ── */
+$('aBtn').onclick=()=>A.want?stopA():startA(false);
+$('aAll').onclick=()=>startA(true);
+$('bBtn').onclick=()=>B.busy?stopB():startB();
+$('test').onsubmit=e=>{e.preventDefault();if(B.writer){queue.push(enc.encode($('msg').value+'\n'));pump()}};
+$('pause').onclick=()=>{paused=!paused;$('pause').textContent=paused?'계속':'일시정지';paint()};
+$('clear').onclick=()=>{rows.length=0;rx=tx=skip=0;paint()};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('code').textContent);$('copy').textContent='복사했습니다'}catch{$('copy').textContent='직접 선택해 복사하세요'}setTimeout(()=>$('copy').textContent='코드 복사',1800)};
+$('modes').onchange=()=>{buf=[];queue=[];hinted=false;put('mode',mode());put('auto',$('auto').checked?1:0);state('a',A.on,$('aState').textContent)};
+if(get('mode')==='line')$('mLine').checked=true;
+if(get('auto')==='0')$('auto').checked=false;
+
+/* ── 브라우저 확인 ── */
+{
+  const w=[],pol=document.permissionsPolicy||document.featurePolicy,block=f=>pol&&pol.features().includes(f)&&!pol.allowsFeature(f);
+  if(!isSecureContext)w.push('https 주소에서 열어야 블루투스를 쓸 수 있습니다.');
+  else if(self!==top||block('bluetooth')||block('serial'))w.push('미리보기 창에서는 블루투스 연결이 막힙니다. 이 파일을 웹 주소에 올려 Chrome에서 직접 여세요.');
+  else{
+    if(!navigator.bluetooth)w.push('이 브라우저는 HC-08(BLE) 연결을 지원하지 않습니다.');
+    if(!navigator.serial)w.push('이 브라우저는 HC-06(클래식 블루투스) 연결을 지원하지 않습니다.');
+    if(w.length)w.push('안드로이드 또는 PC의 최신 Chrome으로 열어 주세요.');
+  }
+  for(const t of w){const p=document.createElement('p');p.textContent=t;$('warn').append(p)}
+  $('warn').hidden=!w.length;
+  $('aBtn').disabled=$('aAll').disabled=!navigator.bluetooth;$('bBtn').disabled=!navigator.serial;
+}
+log('','준비됐습니다. HC-08과 HC-06을 차례로 연결하세요.');
+}
+</script></body></html>
